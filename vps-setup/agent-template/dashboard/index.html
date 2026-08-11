@@ -130,6 +130,26 @@
   span[class*="rounded"][class*="text-[10px]"],
   span[class*="rounded"][class*="text-[11px]"] { white-space: nowrap; }
   .cell-wrap, .cell-wrap * { white-space: normal; }
+
+  /* ── Sidebar grouping — collapsible logical sections ─────────────────────
+     30 nav items grouped into 7 sections + pinned Overview/Chat. Headers are
+     small uppercase slate labels (Apple-minimal). Built at load by
+     buildNavGroups(); collapse state persists in localStorage. A collapsed
+     group hides its items EXCEPT the active one, so ⌘K navigation into a
+     collapsed group still shows the highlight. */
+  .nav-group-label {
+    display: flex; align-items: center; justify-content: space-between;
+    width: 100%; padding: 0.5rem 0.75rem 0.3rem; margin-top: 0.45rem;
+    font-size: 10px; font-weight: 600; letter-spacing: 0.09em;
+    text-transform: uppercase; color: rgb(100 116 139);
+    background: none; border: 0; cursor: pointer; user-select: none;
+    transition: color 120ms ease;
+  }
+  .nav-group-label:hover { color: rgb(148 163 184); }
+  .nav-pinned { margin-bottom: 0.15rem; }
+  .nav-chevron { width: 12px; height: 12px; opacity: 0.5; transition: transform 160ms ease; flex-shrink: 0; }
+  .nav-group.collapsed .nav-chevron { transform: rotate(-90deg); }
+  .nav-group.collapsed .nav-group-items > a:not(.nav-active) { display: none; }
 </style>
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen">
@@ -7015,6 +7035,67 @@
         .catch(() => alert('Unblock request errored'));
     }
   });
+  // ── Sidebar grouping — collapse 30 flat nav items into 7 logical sections ──
+  // Data-driven: keeps the existing <a data-tab> links (icons, badges, the
+  // delegated nav handler) and just moves them into collapsible group boxes,
+  // with Overview + Chat pinned at top. Collapse state persists per browser.
+  const NAV_GROUPS = [
+    { id: 'pinned', label: null,                  tabs: ['overview', 'chat'] },
+    { id: 'daily',     label: 'Daily',            tabs: ['briefing', 'proposals'] },
+    { id: 'work',      label: 'Work',             tabs: ['tasks', 'goals', 'jobs', 'drafts', 'inbound', 'schedule'] },
+    { id: 'knowledge', label: 'Knowledge',        tabs: ['memory', 'graph', 'insights', 'library-docs'] },
+    { id: 'agent',     label: 'Agent & Automation', tabs: ['agents', 'skills', 'automation', 'rules', 'growth', 'improvements'] },
+    { id: 'cost',      label: 'Cost & ROI',       tabs: ['roi', 'budget', 'telemetry'] },
+    { id: 'market',    label: 'Market',           tabs: ['drift', 'competitive'] },
+    { id: 'system',    label: 'System & Trust',   tabs: ['system', 'activity', 'security', 'audit', 'deploys'] },
+  ];
+  const NAV_COLLAPSE_KEY = 'mc-nav-collapsed-v1';
+  // Start the deeper/less-daily groups collapsed so the sidebar opens calm.
+  const NAV_DEFAULT_COLLAPSED = { knowledge: true, agent: true, cost: true, market: true, system: true };
+  const NAV_CHEVRON = '<svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
+  function navCollapseState() {
+    try { return JSON.parse(localStorage.getItem(NAV_COLLAPSE_KEY)) || null; } catch (e) { return null; }
+  }
+  function buildNavGroups() {
+    const nav = document.querySelector('nav.flex-1');
+    if (!nav || nav.dataset.grouped) return;
+    const links = {};
+    nav.querySelectorAll('a[data-tab]').forEach(a => { links[a.dataset.tab] = a; });
+    const collapsed = navCollapseState() || Object.assign({}, NAV_DEFAULT_COLLAPSED);
+    nav.dataset.grouped = '1';
+    nav.innerHTML = '';
+    NAV_GROUPS.forEach(g => {
+      if (!g.label) {
+        const box = document.createElement('div');
+        box.className = 'nav-pinned space-y-0.5';
+        g.tabs.forEach(t => links[t] && box.appendChild(links[t]));
+        nav.appendChild(box);
+        return;
+      }
+      const wrap = document.createElement('div');
+      wrap.className = 'nav-group' + (collapsed[g.id] ? ' collapsed' : '');
+      wrap.dataset.group = g.id;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'nav-group-label';
+      btn.setAttribute('aria-label', 'Toggle ' + g.label + ' section');
+      btn.innerHTML = '<span>' + g.label + '</span>' + NAV_CHEVRON;
+      btn.addEventListener('click', () => {
+        wrap.classList.toggle('collapsed');
+        const c = navCollapseState() || {};
+        c[g.id] = wrap.classList.contains('collapsed');
+        localStorage.setItem(NAV_COLLAPSE_KEY, JSON.stringify(c));
+      });
+      const items = document.createElement('div');
+      items.className = 'nav-group-items space-y-0.5';
+      g.tabs.forEach(t => links[t] && items.appendChild(links[t]));
+      wrap.appendChild(btn);
+      wrap.appendChild(items);
+      nav.appendChild(wrap);
+    });
+  }
+  buildNavGroups();
+
   // v2.51.0: SSE push channel. Audit events arrive in real-time and prepend
   // to state.audit.events without waiting for the next 30s poll. Polling
   // continues as fallback in case the SSE connection drops.
